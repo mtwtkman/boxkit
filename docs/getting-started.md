@@ -16,7 +16,7 @@ bash /tmp/boxkit init
 
 | Command | Behavior |
 | --- | --- |
-| `./box enter` or `./box e` | Create/start and enter container; initialize once per instance |
+| `./box enter` or `./box e` | Create/start and enter container; initialize once per instance; prompt before restarting for changed socket inodes |
 | `./box enter --restart-sockets` | Stop/start only if a mounted socket inode changed; preserves container filesystem but terminates running processes |
 | `./box enter -r` | Explicitly recreate; preserves independent HOME |
 | `./box exec COMMAND...` | Run a command inside a running container |
@@ -28,4 +28,4 @@ Do not invoke `./box init` to provision an existing container. Provisioning runs
 
 ## Updating existing projects
 
-A project created with an older `./box` keeps its old embedded code. To apply this update, stop the container, back up the existing `./box`, and replace it with the latest `boxkit` script, then change the `image` field in `boxkit.ini` if you want Arch Linux. The default image only applies to newly generated INI files. Socket inode changes at unchanged paths only require stop/start (`./box enter --restart-sockets` for a running container); stopped containers remount on normal entry. Configuration or socket mount source path changes require `./box enter -r` to recreate the container; this preserves `.boxkit/home` but not image-layer changes. If you require host D-Bus, set `dbus_session = true` under `[integration]`; to keep isolation, set it to `false`.
+A project created with an older `./box` keeps its old embedded code. To apply this update, stop the container, back up the existing `./box`, and replace it with the latest `boxkit` script, then change the `image` field in `boxkit.ini` if you want Arch Linux. The default image only applies to newly generated INI files. Socket inode changes at unchanged paths only require stop/start (interactive entry prompts for confirmation; `./box enter --restart-sockets` skips the prompt, including in non-interactive use); stopped containers remount on normal entry. Configuration or socket mount source path changes require `./box enter -r` to recreate the container; this preserves `.boxkit/home` but not image-layer changes. If you require host D-Bus, set `dbus_session = true` under `[integration]`; to keep isolation, set it to `false`.

@@ -570,7 +570,7 @@ make_container() {
   save_fingerprints
 }
 ensure_container() {
-  local recreate="$1" restart_sockets="${2:-false}" id actual expected current_socket previous_socket
+  local recreate="$1" restart_sockets="${2:-false}" id actual expected current_socket previous_socket answer
   detect_integrations
   expected="$(config_fingerprint)"
   current_socket="$(socket_fingerprint)"
@@ -594,8 +594,15 @@ ensure_container() {
     previous_socket="$(cat "$STATE_DIR/socket-fingerprint" 2>/dev/null || :)"
     if container_running; then
       if [[ "$previous_socket" != "$current_socket" ]]; then
-        [[ "$restart_sockets" == true ]] ||
-          die "host socket inode changed while container is running; use './box enter --restart-sockets' to stop and remount without recreation"
+        if [[ "$restart_sockets" != true ]]; then
+          [[ -t 0 ]] ||
+            die "host socket inode changed while container is running; use './box enter --restart-sockets' to stop and remount without recreation"
+          printf '%s\n' 'boxkit: host socket inode changed while container is running.' >&2
+          printf '%s' 'Restart container to remount sockets? Running processes will terminate; container filesystem is preserved. [y/N] ' >&2
+          if ! IFS= read -r answer || [[ "$answer" != y && "$answer" != Y && "$answer" != yes && "$answer" != YES ]]; then
+            die "socket restart cancelled; container left running"
+          fi
+        fi
         warn "host socket inode changed; stopping container to remount (running processes will terminate)"
         podman stop "$NAME" >/dev/null
       else

@@ -240,10 +240,20 @@ mv "$tmp/runtime/bus" "$tmp/runtime/bus-old"
 python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); time.sleep(90)' "$tmp/runtime/bus" &
 bus_pid=$!
 for attempt in {1..60}; do [[ -S "$tmp/runtime/bus" ]] && break; sleep 0.05; done
-if ./box enter 2>/dev/null; then echo 'running container accepted stale D-Bus socket' >&2; exit 1; fi
+if ./box enter </dev/null 2>/dev/null; then echo 'non-interactive entry accepted stale D-Bus socket' >&2; exit 1; fi
+# A pseudo-terminal exercises the interactive confirmation without relaxing
+# the production terminal check. A declined restart must leave the ID and
+# stop count unchanged.
+stops_before="$(grep -c '^stop ' "$BOX_TEST_LOG")"
+if printf 'n\n' | script -q -e -c './box enter' /dev/null; then
+  echo 'declined restart accepted' >&2; exit 1
+fi
+[[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
+[[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$stops_before" ]]
+grep -q '^running=true$' "$BOX_TEST_STATUS"
 if ./box enter -r --restart-sockets 2>/dev/null; then echo 'conflicting flags accepted' >&2; exit 1; fi
 stops_before="$(grep -c '^stop ' "$BOX_TEST_LOG")"
-./box enter --restart-sockets
+printf 'y\n' | script -q -e -c './box enter' /dev/null
 [[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$((stops_before + 1))" ]]
 ./box enter --restart-sockets
 [[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$((stops_before + 1))" ]]
