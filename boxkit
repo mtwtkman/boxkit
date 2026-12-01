@@ -242,7 +242,7 @@ usage() {
   cat <<'HELP'
 Usage: boxkit init | enter|e [-r] [--workdir PATH] | exec COMMAND... | stop|s | rm | list|ls | host-open-uninstall
   init             Generate boxkit.ini and ./box (never overwrite existing files).
-  enter, e         Create/start and enter; -r recreates; --workdir PATH selects an existing container directory (fallback: /workspace).
+  enter, e         Create/start and enter; -r recreates; --restart-sockets remounts changed inodes by stopping/starting; --workdir PATH selects an existing container directory (fallback: /workspace).
   exec COMMAND...  Run a command in an existing running container.
   stop, s          Stop the container.
   rm               Remove the container (preserves project HOME).
@@ -570,7 +570,7 @@ make_container() {
   save_fingerprints
 }
 ensure_container() {
-  local recreate="$1" id actual expected current_socket previous_socket
+  local recreate="$1" restart_sockets="${2:-false}" id actual expected current_socket previous_socket
   detect_integrations
   expected="$(config_fingerprint)"
   current_socket="$(socket_fingerprint)"
@@ -594,9 +594,13 @@ ensure_container() {
     previous_socket="$(cat "$STATE_DIR/socket-fingerprint" 2>/dev/null || :)"
     if container_running; then
       if [[ "$previous_socket" != "$current_socket" ]]; then
-        die "host socket inode changed while container is running; use './box stop' then './box enter' to remount (or './box enter -r' to recreate)"
+        [[ "$restart_sockets" == true ]] ||
+          die "host socket inode changed while container is running; use './box enter --restart-sockets' to stop and remount without recreation"
+        warn "host socket inode changed; stopping container to remount (running processes will terminate)"
+        podman stop "$NAME" >/dev/null
+      else
+        return 0
       fi
-      return 0
     fi
   else
     make_container
@@ -781,7 +785,7 @@ terminal_env_args() {
 }
 main() {
   local command="${1:-}" recreate=false workdir=/workspace requested_workdir=''
-  local workdir_provided=false
+  local workdir_provided=false restart_sockets=false
   if [[ "$command" == init ]]; then
     [[ "$#" -eq 1 ]] || die "usage: boxkit init"
     create_default "$PWD"
@@ -807,8 +811,9 @@ main() {
       while (( $# )); do
         case "$1" in
           -r) recreate=true; shift;;
+          --restart-sockets) restart_sockets=true; shift;;
           --workdir)
-            (( $# >= 2 )) || die 'usage: ./box enter [-r] [--workdir PATH]'
+            (( $# >= 2 )) || die 'usage: ./box enter [-r|--restart-sockets] [--workdir PATH]'
             [[ "$workdir_provided" == false ]] || die 'duplicate --workdir'
             requested_workdir="$2"
             workdir_provided=true
@@ -818,13 +823,14 @@ main() {
             requested_workdir="${1#--workdir=}"
             workdir_provided=true
             shift;;
-          *) die 'usage: ./box enter [-r] [--workdir PATH]';;
+          *) die 'usage: ./box enter [-r|--restart-sockets] [--workdir PATH]';;
         esac
       done
       if [[ "$workdir_provided" == true ]]; then
         [[ "$requested_workdir" == /* ]] || die '--workdir requires an absolute path'
       fi
-      ensure_container "$recreate"
+      [[ "$recreate" != true || "$restart_sockets" != true ]] || die "-r and --restart-sockets are mutually exclusive"
+      ensure_container "$recreate" "$restart_sockets"
       initialize_if_needed
       install_host_open_client
       if [[ "$workdir_provided" == true ]]; then
