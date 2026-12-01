@@ -240,7 +240,115 @@ mv "$tmp/runtime/bus" "$tmp/runtime/bus-old"
 python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); time.sleep(90)' "$tmp/runtime/bus" &
 bus_pid=$!
 for attempt in {1..60}; do [[ -S "$tmp/runtime/bus" ]] && break; sleep 0.05; done
-if ./box enter 2>/dev/null; then echo 'running container accepted stale D-Bus socket' >&2; exit 1; fi
+if ./box enter </dev/null 2>/dev/null; then echo 'non-interactive entry accepted stale D-Bus socket' >&2; exit 1; fi
+# A pseudo-terminal exercises the interactive confirmation without relaxing
+# the production terminal check. A declined restart must leave the ID and
+# stop count unchanged.
+stops_before="$(grep -c '^stop ' "$BOX_TEST_LOG")"
+if printf 'n\n' | script -q -e -c './box enter' /dev/null; then
+  echo 'declined restart accepted' >&2; exit 1
+fi
+[[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
+[[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$stops_before" ]]
+grep -q '^running=true
+if ./box enter -r --restart-sockets 2>/dev/null; then echo 'conflicting flags accepted' >&2; exit 1; fi
+stops_before="$(grep -c '^stop ' "$BOX_TEST_LOG")"
+printf 'y\n' | script -q -e -c './box enter' /dev/null
+[[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$((stops_before + 1))" ]]
+./box enter --restart-sockets
+[[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$((stops_before + 1))" ]]
+[[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
+[[ "$(grep -c ' /bin/bash /workspace/box _init' "$BOX_TEST_LOG")" == "$count" ]]
+# A stopped container should remount a replaced audio socket at next start.
+./box stop
+kill "$audio_pid" 2>/dev/null || :
+wait "$audio_pid" 2>/dev/null || :
+mv "$tmp/runtime/pulse/native" "$tmp/runtime/pulse/native-old"
+python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); time.sleep(90)' "$tmp/runtime/pulse/native" &
+audio_pid=$!
+for attempt in {1..60}; do [[ -S "$tmp/runtime/pulse/native" ]] && break; sleep 0.05; done
+[[ -S "$tmp/runtime/pulse/native" ]]
+./box enter
+[[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
+[[ "$(grep -c ' /bin/bash /workspace/box _init' "$BOX_TEST_LOG")" == "$count" ]]
+# Simulate a legacy state from an older generated box. Matching legacy state
+# migrates in place, whereas changed legacy fingerprint remains conservative.
+rm -f .boxkit/state/config-fingerprint .boxkit/state/socket-fingerprint
+legacy_hash="$({ cat boxkit.ini; printf '\n%s\n%s\n%s\n%s\n%s\n' '' '' "$tmp/runtime/bus" "$tmp/runtime/pulse/native" "$tmp/runtime/boxkit-open"; stat -Lc '%d:%i' "$tmp/runtime/bus" "$tmp/runtime/pulse/native"; } | sha256sum | awk '{print $1}')"
+printf '%s\n' "$legacy_hash" > .boxkit/state/runtime-fingerprint
+./box enter
+[[ -f .boxkit/state/config-fingerprint && -f .boxkit/state/socket-fingerprint ]]
+[[ ! -f .boxkit/state/runtime-fingerprint ]]
+[[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
+# Turning off audio removes the mount and PULSE_SERVER setting after recreation.
+sed -i 's/audio = true/audio = false/' boxkit.ini
+if ./box enter 2>/dev/null; then echo 'changed audio config accepted without recreation' >&2; exit 1; fi
+: > "$BOX_TEST_LOG"
+./box enter -r
+! grep -Fq -- 'dst=/home/dev/.boxkit-runtime/pulse/native' "$BOX_TEST_LOG"
+! grep -Fq -- '--env PULSE_SERVER=' "$BOX_TEST_LOG"
+# Restore default for subsequent checks.
+sed -i 's/audio = false/audio = true/' boxkit.ini
+./box enter -r
+# Shell syntax is not interpreted in create_arg values.
+sed -i 's/create_arg = --hostname=haskell-dev/create_arg = hostname=haskell-dev/' boxkit.ini
+if ./box list 2>/dev/null; then echo 'invalid create_arg accepted' >&2; exit 1; fi
+sed -i 's/create_arg = hostname=haskell-dev/create_arg = --hostname=haskell-dev/' boxkit.ini
+./box exec git --version
+grep -q 'git --version' "$BOX_TEST_LOG"
+./box stop
+grep -q '^running=false$' "$BOX_TEST_STATUS"
+sed -i 's/gpu = false/gpu = true/' boxkit.ini
+if ./box enter 2>/dev/null; then echo 'changed settings accepted without recreation' >&2; exit 1; fi
+sed -i 's/gpu = true/gpu = false/' boxkit.ini
+./box enter -r
+# Host networking uses the host namespace without a publish mapping.
+sed -i 's/mode = private/mode = host/' boxkit.ini
+if ./box enter 2>/dev/null; then echo 'changed network mode accepted without recreation' >&2; exit 1; fi
+: > "$BOX_TEST_LOG"
+./box enter -r
+grep -Fq -- '--network host' "$BOX_TEST_LOG"
+! grep -Fq -- '--network none' "$BOX_TEST_LOG"
+! grep -Fq -- '-p 127.0.0.1:' "$BOX_TEST_LOG"
+# Port publishing is invalid with host networking.
+sed -i '/^mode = host$/a publish = 8080:8080' boxkit.ini
+if ./box list 2>/dev/null; then echo 'host network accepted publish mapping' >&2; exit 1; fi
+sed -i '/^publish = 8080:8080$/d' boxkit.ini
+# None mode must still reject port publishing.
+sed -i 's/mode = host/mode = none/' boxkit.ini
+sed -i '/^mode = none$/a publish = 8080:8080' boxkit.ini
+if ./box list 2>/dev/null; then echo 'none network accepted publish mapping' >&2; exit 1; fi
+sed -i '/^publish = 8080:8080$/d' boxkit.ini
+# Reject unknown network modes at configuration load.
+sed -i 's/mode = none/mode = invalid/' boxkit.ini
+if ./box list 2>/dev/null; then echo 'invalid network mode accepted' >&2; exit 1; fi
+sed -i 's/mode = invalid/mode = none/' boxkit.ini
+: > "$BOX_TEST_LOG"
+./box enter -r
+grep -Fq -- '--network none' "$BOX_TEST_LOG"
+# Private mode remains the default and accepts explicit loopback publishing.
+sed -i 's/mode = none/mode = private/' boxkit.ini
+sed -i '/^mode = private$/a publish = 8080:8080' boxkit.ini
+: > "$BOX_TEST_LOG"
+./box enter -r
+grep -Fq -- '-p 127.0.0.1:8080:8080' "$BOX_TEST_LOG"
+sed -i '/^publish = 8080:8080$/d' boxkit.ini
+grep -qx 'keep' .boxkit/home/preserved
+./box rm
+[[ ! -f "$BOX_TEST_ID" ]]
+grep -qx 'keep' .boxkit/home/preserved
+echo 'Boxkit regression tests passed'
+
+# Existing installation must be preserved, not reinstalled.
+before="$(sha256sum "$HOME/.local/bin/boxkit-open-server")"
+./box enter
+[[ "$(sha256sum "$HOME/.local/bin/boxkit-open-server")" == "$before" ]]
+[[ "$(grep -c 'enable --now boxkit-open.service' "$BOX_TEST_SYSTEMCTL_LOG")" == 1 ]]
+./box host-open-uninstall
+[[ ! -e "$HOME/.local/bin/boxkit-open-server" ]]
+[[ ! -e "$HOME/.config/systemd/user/boxkit-open.service" ]]
+[[ ! -e "$HOME/.local/state/boxkit/host-open.manifest" ]]
+ "$BOX_TEST_STATUS"
 if ./box enter -r --restart-sockets 2>/dev/null; then echo 'conflicting flags accepted' >&2; exit 1; fi
 stops_before="$(grep -c '^stop ' "$BOX_TEST_LOG")"
 ./box enter --restart-sockets
