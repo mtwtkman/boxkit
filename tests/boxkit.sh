@@ -231,8 +231,8 @@ count="$(grep -c ' /bin/bash /workspace/box _init' "$BOX_TEST_LOG")"
 ./box stop
 ./box enter
 [[ "$(grep -c ' /bin/bash /workspace/box _init' "$BOX_TEST_LOG")" == "$count" ]]
-# Replacing a socket in a running container requires an explicit stop, but
-# never requires removing/recreating the container.
+# Replacing a socket in a running container requires explicit consent to stop,
+# but never requires removing/recreating the container.
 id_before="$(cat "$BOX_TEST_ID")"
 kill "$bus_pid" 2>/dev/null || :
 wait "$bus_pid" 2>/dev/null || :
@@ -241,8 +241,12 @@ python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.
 bus_pid=$!
 for attempt in {1..60}; do [[ -S "$tmp/runtime/bus" ]] && break; sleep 0.05; done
 if ./box enter 2>/dev/null; then echo 'running container accepted stale D-Bus socket' >&2; exit 1; fi
-./box stop
-./box enter
+if ./box enter -r --restart-sockets 2>/dev/null; then echo 'conflicting flags accepted' >&2; exit 1; fi
+stops_before="$(grep -c '^stop ' "$BOX_TEST_LOG")"
+./box enter --restart-sockets
+[[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$((stops_before + 1))" ]]
+./box enter --restart-sockets
+[[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$((stops_before + 1))" ]]
 [[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
 [[ "$(grep -c ' /bin/bash /workspace/box _init' "$BOX_TEST_LOG")" == "$count" ]]
 # A stopped container should remount a replaced audio socket at next start.
