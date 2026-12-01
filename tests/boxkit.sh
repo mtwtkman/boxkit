@@ -250,7 +250,7 @@ if printf 'n\n' | script -q -e -c './box enter' /dev/null; then
 fi
 [[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
 [[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$stops_before" ]]
-grep -q '^running=true
+grep -q '^running=true$' "$BOX_TEST_STATUS"
 if ./box enter -r --restart-sockets 2>/dev/null; then echo 'conflicting flags accepted' >&2; exit 1; fi
 stops_before="$(grep -c '^stop ' "$BOX_TEST_LOG")"
 printf 'y\n' | script -q -e -c './box enter' /dev/null
