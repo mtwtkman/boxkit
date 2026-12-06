@@ -17,7 +17,7 @@ grep -q '^dbus_session = true$' boxkit.ini
 grep -q '^audio = true$' boxkit.ini
 grep -q '^host_open = false$' boxkit.ini
 # Verify that the generated INI describes every supported setting.
-for setting in 'name =' 'engine =' 'image =' 'home =' 'ssh_agent =' 'wayland =' 'dbus_session =' 'audio =' 'host_open =' 'gpu =' 'mode =' 'publish =' 'mount =' 'additional =' 'hook =' 'create_arg ='; do
+for setting in 'name =' 'engine =' 'image =' 'home =' 'ssh_agent =' 'wayland =' 'dbus_session =' 'audio =' 'host_open =' 'gpu =' 'mode =' 'publish =' 'mount =' 'additional =' 'mi_preset =' 'hook =' 'create_arg ='; do
   grep -Fq -- "$setting" boxkit.ini || { echo "missing template setting $setting" >&2; exit 1; }
 done
 [[ ! -e Containerfile ]]

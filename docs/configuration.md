@@ -44,6 +44,10 @@ mode = private
 # Arch bootstrap already installs libnotify and libpulse clients.
 additional = wl-clipboard fd fzf git neovim ripgrep make gcc
 
+# Mi dotfile selection (optional)
+[provisioning]
+mi_preset = boxkit-container
+
 [setup]
 # Optional shell hook as container user at first initialization; repeatable.
 # Each hook runs separately before box_setup.sh.
@@ -69,3 +73,5 @@ The default image is Arch Linux (`docker.io/library/archlinux:latest`). The firs
 
 
 On Arch Linux, the baseline bootstrap installs `libnotify` (`notify-send`) and `libpulse` (`pactl` / `paplay`) whether or not their host integrations are enabled. The host services themselves (mako and PipeWire/PulseAudio) are not installed in the container. Event sound themes and `canberra-gtk-play` remain optional. Other distributions retain the existing bootstrap behavior.
+
+`[provisioning] mi_preset` selects the Mi deployment preset, independently of package installation. Defaults to `boxkit-container`; `BOX_MI_PRESET` overrides it at initialization. Mi provisioning remains opt-in.

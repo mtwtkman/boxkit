@@ -300,6 +300,10 @@ mode = private
 # Arch bootstrap already installs libnotify and libpulse clients.
 additional = wl-clipboard fd fzf git neovim ripgrep make gcc less
 
+[provisioning]
+# Mi configuration preset (only used when Mi provisioning is selected).
+mi_preset = boxkit-container
+
 [setup]
 # Optional shell hook as container user at first initialization; repeatable.
 # Each hook runs separately before box_setup.sh.
@@ -316,6 +320,7 @@ EOF
   mkdir -p -- "$dst/.boxkit/state" "$dst/.boxkit/home"
   printf 'Created %s/boxkit.ini and %s/box\n' "$dst" "$dst"
 }
+MI_CONFIG_PRESET=boxkit-container
 NAME='' ENGINE=podman IMAGE='' HOME_PATH=.boxkit/home
 SSH_AGENT=true WAYLAND=true DBUS_SESSION=true AUDIO=true HOST_OPEN=false GPU=false NETWORK=private
 declare -a MOUNTS=() PORTS=() PACKAGES=() HOOKS=() CREATE_ARGS=()
@@ -348,6 +353,7 @@ load_config() {
         read -r -a words <<< "$value"
         PACKAGES+=("${words[@]}")
         ;;
+      provisioning.mi_preset) [[ "$value" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || die "invalid Mi preset"; MI_CONFIG_PRESET="$value";;
       setup.hook) [[ -n "$value" ]] || die "empty setup hook"; HOOKS+=("$value");;
       engine_args.create_arg)
         # Only option-form tokens; never evaluate shell code from configuration.
@@ -731,12 +737,12 @@ init_inside() {
     mi)
       if [[ -n "${MI_REPO_PATH:-}" ]]; then
         [[ -f "$MI_REPO_PATH/mi" ]] || die "MI_REPO_PATH is not accessible inside the container"
-        MI_PROFILE=container bash "$MI_REPO_PATH/mi" deploy
+        MI_PROFILE=container MI_PRESET="${BOX_MI_PRESET:-$MI_CONFIG_PRESET}" bash "$MI_REPO_PATH/mi" deploy
       else
         local temp
         temp="$(mktemp)"
         curl -fsSL "${BOX_MI_SETUP_URL:-https://raw.githubusercontent.com/mtwtkman/mi/main/setup}" -o "$temp" || { rm -f "$temp"; return 1; }
-        MI_PROFILE=container bash "$temp" || { rm -f "$temp"; return 1; }
+        MI_PROFILE=container MI_PRESET="${BOX_MI_PRESET:-$MI_CONFIG_PRESET}" bash "$temp" || { rm -f "$temp"; return 1; }
         rm -f "$temp"
       fi
       ;;
@@ -773,6 +779,7 @@ initialize_if_needed() {
   # Never mark initialization complete on failure.
   podman exec --user "$(id -u):$(id -g)" \
     --env "BOX_CONTAINER_INSTANCE=$id" --env "BOX_PROVISIONER=$provisioner" \
+    --env "BOX_MI_PRESET=${BOX_MI_PRESET:-$MI_CONFIG_PRESET}" \
     --env "MI_REPO_PATH=${MI_REPO_PATH:-}" \
     --env "BOX_MI_SETUP_URL=${BOX_MI_SETUP_URL:-}" \
     "$NAME" /bin/bash /workspace/box _init
