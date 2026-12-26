@@ -348,3 +348,58 @@ before="$(sha256sum "$HOME/.local/bin/boxkit-open-server")"
 [[ ! -e "$HOME/.local/bin/boxkit-open-server" ]]
 [[ ! -e "$HOME/.config/systemd/user/boxkit-open.service" ]]
 [[ ! -e "$HOME/.local/state/boxkit/host-open.manifest" ]]
+
+# Route sockets change on every launcher invocation, even in one desktop
+# session. A long-lived container must mount the ordinary session socket.
+python3 -c 'import socket,sys,time; sockets=[]; 
+for path in sys.argv[1:]:
+ s=socket.socket(socket.AF_UNIX); s.bind(path); s.listen(1); sockets.append(s)
+time.sleep(90)' "$tmp/runtime/wayland-1" "$tmp/runtime/viwm-launch-100-1" "$tmp/runtime/viwm-launch-200-1" &
+wayland_pid=$!
+replacement_pid=
+trap 'kill "$bus_pid" "$audio_pid" "$wayland_pid" ${replacement_pid:+"$replacement_pid"} 2>/dev/null || :; rm -rf -- "$tmp"' EXIT
+for attempt in {1..60}; do
+  [[ -S "$tmp/runtime/wayland-1" && -S "$tmp/runtime/viwm-launch-200-1" ]] && break
+  sleep 0.05
+done
+[[ -S "$tmp/runtime/wayland-1" && -S "$tmp/runtime/viwm-launch-100-1" && -S "$tmp/runtime/viwm-launch-200-1" ]]
+sed -i 's/wayland = false/wayland = true/' boxkit.ini
+export WAYLAND_DISPLAY=viwm-launch-100-1 VIWM_SESSION_DISPLAY=wayland-1
+unset BOXKIT_WAYLAND_DISPLAY
+# Simulate an existing container created with the obsolete routed bind.
+BOXKIT_WAYLAND_DISPLAY=viwm-launch-100-1 ./box enter -r
+if ./box enter 2>/dev/null; then echo 'Changed mount path accepted unexpectedly' >&2; exit 1; fi
+# One-time recreation moves the immutable mount source to the stable socket.
+: >"$BOX_TEST_LOG"
+./box enter -r
+grep -Fq -- "src=$tmp/runtime/wayland-1,dst=/home/dev/.boxkit-runtime/wayland-0,rw" "$BOX_TEST_LOG"
+! grep -Fq -- "src=$tmp/runtime/viwm-launch-" "$BOX_TEST_LOG"
+id_before="$(cat "$BOX_TEST_ID")"
+count="$(grep -c ' /bin/bash /workspace/box _init' "$BOX_TEST_LOG")"
+export WAYLAND_DISPLAY=viwm-launch-200-1
+./box enter
+[[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
+# Generic explicit override works for old viwm without the exported marker.
+env -u VIWM_SESSION_DISPLAY BOXKIT_WAYLAND_DISPLAY=wayland-1 ./box enter
+# Older viwm with an ephemeral socket and no stable information must not
+# silently trigger destructive recreation.
+if env -u VIWM_SESSION_DISPLAY ./box enter 2>/dev/null; then
+  echo 'Transient Wayland route accepted without a stable socket' >&2; exit 1
+fi
+# A non-routed display always uses its own path, not an inherited stale marker.
+WAYLAND_DISPLAY=wayland-1 VIWM_SESSION_DISPLAY=unavailable ./box enter
+[[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
+[[ "$(grep -c ' /bin/bash /workspace/box _init' "$BOX_TEST_LOG")" == "$count" ]]
+# Restarting the compositor replaces the ordinary socket inode at the same
+# path. Stop/start must retain the container ID and initialized state.
+mv "$tmp/runtime/wayland-1" "$tmp/runtime/wayland-1-old"
+python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1); time.sleep(90)' "$tmp/runtime/wayland-1" &
+replacement_pid=$!
+for attempt in {1..60}; do [[ -S "$tmp/runtime/wayland-1" ]] && break; sleep 0.05; done
+[[ -S "$tmp/runtime/wayland-1" ]]
+stops_before="$(grep -c '^stop ' "$BOX_TEST_LOG" || :)"
+./box enter --restart-sockets
+[[ "$(cat "$BOX_TEST_ID")" == "$id_before" ]]
+[[ "$(grep -c '^stop ' "$BOX_TEST_LOG")" == "$((stops_before + 1))" ]]
+[[ "$(grep -c ' /bin/bash /workspace/box _init' "$BOX_TEST_LOG")" == "$count" ]]
+echo 'Stable viwm session socket verified across route changes and socket renewal'

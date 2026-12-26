@@ -439,8 +439,19 @@ detect_integrations() {
     fi
   fi
   if [[ "$WAYLAND" == true ]]; then
-    wd="${WAYLAND_DISPLAY:-}"
+    wd="${BOXKIT_WAYLAND_DISPLAY:-${WAYLAND_DISPLAY:-}}"
     rt="${XDG_RUNTIME_DIR:-}"
+    # A routed viwm display identifies an individual launcher invocation.
+    # Container mounts outlive that route, so select the ordinary session
+    # socket explicitly exported by viwm instead of binding a PID/ID path.
+    # An explicit, compositor-agnostic override always takes precedence.
+    if [[ -z "${BOXKIT_WAYLAND_DISPLAY:-}" && "${wd##*/}" =~ ^viwm-launch-[0-9]+-[0-9]+$ ]]; then
+      [[ -n "${VIWM_SESSION_DISPLAY:-}" ]] ||
+        die 'transient viwm launcher socket; upgrade viwm or explicitly set BOXKIT_WAYLAND_DISPLAY to its ordinary session socket'
+      wd="$VIWM_SESSION_DISPLAY"
+      [[ ! "${wd##*/}" =~ ^viwm-launch-[0-9]+-[0-9]+$ ]] ||
+        die 'VIWM_SESSION_DISPLAY must name the ordinary session socket'
+    fi
     if [[ "$wd" == /* ]]; then socket="$wd"; else socket="$rt/$wd"; fi
     [[ -n "$wd" && -S "$socket" ]] || die "Wayland enabled but socket unavailable: $socket"
     WAYLAND_SOCKET="$(readlink -f -- "$socket")"
