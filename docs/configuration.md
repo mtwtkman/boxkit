@@ -55,6 +55,8 @@ mi_preset = boxkit-container
 
 [engine_args]
 # Optional one-token Podman create flags; repeat as --option=value.
+# Default system timezone for new containers (Japan Standard Time).
+create_arg = --tz=Asia/Tokyo
 # create_arg = --hostname=haskell-dev
 # create_arg = --env=EXAMPLE=value
 ```
