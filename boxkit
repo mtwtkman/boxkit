@@ -650,7 +650,7 @@ elif command -v dnf >/dev/null 2>&1; then
 elif command -v pacman >/dev/null 2>&1; then
   # Synchronize the whole Arch system before installing packages; -Sy alone
   # creates unsupported partial upgrades against an older image.
-  pacman -Syu --noconfirm --needed bash bash-completion git curl ca-certificates openssh sudo python libnotify libpulse "$@"
+  pacman -Syu --noconfirm --needed bash bash-completion git curl ca-certificates openssh sudo python libnotify libpulse diffutils "$@"
 else
   echo "Unsupported image package manager; supply bash git curl and ssh manually" >&2
   exit 1
