@@ -191,7 +191,7 @@ grep -Fq -- '--env=EXAMPLE=value' "$BOX_TEST_LOG"
 grep -Fq -- 'fd fzf neovim ripgrep make gcc' "$BOX_TEST_LOG"
 # The Arch bootstrap must fully upgrade before installing new packages.
 # Synchronizing only (-Sy) causes OpenSSL SONAME conflicts in older images.
-grep -Fq -- 'pacman -Syu --noconfirm --needed bash bash-completion git curl ca-certificates openssh sudo python libnotify libpulse' "$BOX_TEST_LOG"
+grep -Fq -- 'pacman -Syu --noconfirm --needed bash bash-completion git curl ca-certificates openssh sudo python libnotify libpulse diffutils' "$BOX_TEST_LOG"
 # Sudo is installed with base prerequisites on supported images.
 grep -Fq -- 'apt-get install -y -qq bash bash-completion git curl ca-certificates openssh-client sudo python3 "$@"' "$BOX_TEST_LOG"
 grep -Fq -- 'dnf install -y bash bash-completion git curl ca-certificates openssh-clients sudo python3 "$@"' "$BOX_TEST_LOG"
